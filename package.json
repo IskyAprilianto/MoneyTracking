@@ -1,0 +1,22 @@
+{
+  "name": "ruang-finansial",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Pengelola keuangan pribadi offline berbasis SQLite",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test",
+    "check": "node --check server.js && node --check src/database.js && node --check src/api.js && node --check public/js/api.js && node --check public/js/charts.js && node --check public/js/app.js && node --check worker.js",
+    "cf:dev": "wrangler dev",
+    "cf:deploy": "wrangler deploy",
+    "cf:d1:create": "wrangler d1 create ruang-finansial",
+    "cf:d1:migrate:local": "wrangler d1 migrations apply ruang-finansial --local",
+    "cf:d1:migrate:remote": "wrangler d1 migrations apply ruang-finansial --remote"
+  },
+  "devDependencies": {
+    "wrangler": "^4.0.0"
+  },
+  "engines": {
+    "node": ">=22.13"
+  }
+}
