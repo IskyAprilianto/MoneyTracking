@@ -1,0 +1,3 @@
+SUPERADMIN_USERNAME="change-this-superadmin-username"
+SUPERADMIN_PASSWORD="replace-with-a-private-password-at-least-12-characters"
+SESSION_SECRET="replace-with-32-or-more-random-characters"

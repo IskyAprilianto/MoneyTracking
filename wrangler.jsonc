@@ -1,18 +1,19 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "ruang-finansial",
+  "name": "moneytracking",
   "main": "worker.js",
   "compatibility_date": "2025-02-14",
   "assets": {
     "directory": "./public",
     "binding": "ASSETS",
+    "run_worker_first": true,
     "not_found_handling": "single-page-application"
   },
   "d1_databases": [
     {
       "binding": "DB",
       "database_name": "ruang-finansial",
-      "database_id": "REPLACE_WITH_D1_DATABASE_ID",
+      "database_id": "0cf5e43a-fcd3-4509-8622-623f176cd083",
       "migrations_dir": "migrations"
     }
   ]

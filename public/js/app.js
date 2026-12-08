@@ -11,8 +11,36 @@ const monthLabel = value => new Intl.DateTimeFormat('id-ID', { month: 'long', ye
 const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character]);
 const expenseCategories = ['Makanan dan minuman', 'Transportasi', 'Tempat tinggal', 'Tagihan listrik dan air', 'Internet', 'Belanja', 'Kesehatan', 'Hiburan', 'Pendidikan', 'Kebutuhan pribadi', 'Keluarga', 'Cicilan', 'Pengeluaran lainnya'];
 const incomeCategories = ['Gaji bulanan', 'Bonus', 'Uang lembur', 'Freelance', 'Bisnis', 'Hadiah', 'Pendapatan lainnya'];
-const state = { view: 'dashboard', summary: null, accounts: [], transactions: [], goals: [], period: 'month', toastTimer: null };
+const state = { view: 'dashboard', summary: null, accounts: [], transactions: [], goals: [], adminUsers: [], period: 'month', toastTimer: null };
 const categoryColors = ['#67d6a0', '#d28775', '#83b9dd', '#e8bc69', '#bf9be0', '#8fc2a1', '#dd9ab6'];
+let themeChoice = 'system';
+
+function applyTheme() {
+  const systemLight = window.matchMedia('(prefers-color-scheme: light)').matches;
+  const theme = themeChoice === 'system' ? (systemLight ? 'light' : 'dark') : themeChoice;
+  document.documentElement.dataset.theme = theme;
+  const label = themeChoice === 'system' ? 'Sistem' : themeChoice === 'light' ? 'Terang' : 'Gelap';
+  $('#theme-toggle').title = `Tema: ${label}. Klik untuk mengganti.`;
+  $('#theme-toggle').setAttribute('aria-label', `Tema saat ini: ${label}`);
+  if (state.view === 'dashboard' && state.summary) renderDashboard(state.summary);
+  if (state.view === 'reports') safe(loadReports);
+}
+
+function initializeTheme() {
+  try {
+    const saved = localStorage.getItem('ruang-finansial-theme');
+    if (['system', 'light', 'dark'].includes(saved)) themeChoice = saved;
+  } catch {}
+  applyTheme();
+  $('#theme-toggle').addEventListener('click', () => {
+    themeChoice = ({ system: 'dark', dark: 'light', light: 'system' })[themeChoice];
+    try { localStorage.setItem('ruang-finansial-theme', themeChoice); } catch {}
+    applyTheme();
+  });
+  window.matchMedia('(prefers-color-scheme: light)').addEventListener('change', () => {
+    if (themeChoice === 'system') applyTheme();
+  });
+}
 
 function showToast(message, error = false) {
   const toast = document.createElement('div');
@@ -55,10 +83,12 @@ function setView(view) {
   state.view = view;
   $$('.view').forEach(section => section.classList.toggle('is-visible', section.id === `view-${view}`));
   $$('.nav-link').forEach(button => button.classList.toggle('is-active', button.dataset.view === view));
-  $('#current-section').textContent = ({ dashboard: 'Ringkasan', transactions: 'Transaksi', accounts: 'Rekening', budgets: 'Anggaran', goals: 'Tujuan tabungan', reports: 'Laporan & data' })[view];
+  $('#current-section').textContent = ({ dashboard: 'Ringkasan', transactions: 'Transaksi', accounts: 'Rekening', savings: 'Tabungan', budgets: 'Anggaran', goals: 'Tujuan tabungan', reports: 'Laporan & data' })[view];
   $('#sidebar').classList.remove('is-open');
+  if (view === 'dashboard' && state.summary) renderDashboard(state.summary);
   if (view === 'transactions') loadTransactions();
   if (view === 'accounts') loadAccounts();
+  if (view === 'savings') loadSavings();
   if (view === 'budgets') loadBudgets();
   if (view === 'goals') loadGoals();
   if (view === 'reports') loadReports();
@@ -194,10 +224,54 @@ async function loadAccounts() {
   refreshAccountSelects();
 }
 
+async function loadSavings() {
+  state.accounts = await get('/api/accounts');
+  const savings = state.accounts.filter(account => account.kind === 'Tabungan');
+  const savingsIds = new Set(savings.map(account => Number(account.id)));
+  const balance = savings.reduce((sum, account) => sum + account.balance, 0);
+  $('#savings-overview').innerHTML = `<div class="account-overview-card"><span>Total saldo tabungan</span><strong>${money(balance)}</strong></div><div class="account-overview-card"><span>Rekening tabungan</span><strong>${savings.length} rekening</strong></div>`;
+  $('#savings-grid').innerHTML = savings.length ? savings.map(account => `<article class="account-card"><div class="account-type"><svg viewBox="0 0 24 24"><path d="M5 10h12a3 3 0 0 1 3 3v4a2 2 0 0 1-2 2H7a4 4 0 0 1-4-4v-2a3 3 0 0 1 2-3Z"/><path d="M7 10V7a3 3 0 0 1 3-3h5"/></svg>Tabungan</div><div class="account-name">${escapeHtml(account.name)}</div><div class="account-balance">${money(account.balance)}</div><div class="account-actions"><button class="row-action" data-action="edit-account" data-id="${account.id}" title="Edit rekening" aria-label="Edit rekening ${escapeHtml(account.name)}">${editIcon()}</button><button class="row-action delete" data-action="delete-account" data-id="${account.id}" title="Hapus rekening" aria-label="Hapus rekening ${escapeHtml(account.name)}">${trashIcon()}</button></div></article>`).join('') : `<div class="empty-state panel" style="grid-column:1/-1"><span>Belum ada rekening tabungan</span><small>Buat rekening dengan jenis Tabungan untuk memisahkan saldo simpanan dari rekening harian.</small><button class="button button-secondary" data-action="add-savings">Tambah tabungan</button></div>`;
+  const transactions = await get('/api/transactions');
+  const movements = transactions.filter(transaction =>
+    savingsIds.has(Number(transaction.account_id)) || savingsIds.has(Number(transaction.destination_account_id))
+  );
+  $('#savings-history').innerHTML = movements.map(transaction => {
+    const fromSavings = savingsIds.has(Number(transaction.account_id));
+    const toSavings = savingsIds.has(Number(transaction.destination_account_id));
+    let activity;
+    let amountLabel;
+    let amountColor = 'var(--chart-expense)';
+    if (transaction.type === 'transfer' && fromSavings && toSavings) {
+      activity = 'Transfer antar rekening tabungan';
+      amountLabel = `↔ ${money(transaction.amount)}`;
+      amountColor = 'var(--text)';
+    } else if (transaction.type === 'transfer' && toSavings) {
+      activity = 'Setoran dari rekening lain';
+      amountLabel = `+${money(transaction.amount)}`;
+      amountColor = 'var(--chart-income)';
+    } else if (transaction.type === 'transfer') {
+      activity = 'Transfer ke rekening lain';
+      amountLabel = `−${money(transaction.amount)}`;
+    } else if (transaction.type === 'income') {
+      activity = 'Pemasukan';
+      amountLabel = `+${money(transaction.amount)}`;
+      amountColor = 'var(--chart-income)';
+    } else {
+      activity = 'Pengeluaran';
+      amountLabel = `−${money(transaction.amount)}`;
+    }
+    const accountLabel = transaction.type === 'transfer'
+      ? `${escapeHtml(transaction.account_name)} → ${escapeHtml(transaction.destination_account_name || '')}`
+      : escapeHtml(transaction.account_name);
+    return `<tr><td>${dateLabel(transaction.transaction_date)}</td><td>${activity}</td><td>${accountLabel}</td><td class="align-right"><strong style="color:${amountColor}">${amountLabel}</strong></td></tr>`;
+  }).join('');
+  $('#savings-empty').hidden = movements.length > 0;
+}
+
 function renderAccounts() {
   const total = state.accounts.reduce((sum, account) => sum + account.balance, 0);
   const kinds = new Set(state.accounts.map(account => account.kind)).size;
-  $('#account-overview').innerHTML = `<div class="account-overview-card"><span>Total saldo seluruh rekening</span><strong>${money(total)}</strong></div><div class="account-overview-card"><span>Tempat penyimpanan aktif</span><strong>${state.accounts.length} rekening <small style="font-size:11px;color:#99b2a1">· ${kinds} jenis</small></strong></div>`;
+  $('#account-overview').innerHTML = `<div class="account-overview-card"><span>Total saldo seluruh rekening</span><strong>${money(total)}</strong></div><div class="account-overview-card"><span>Tempat penyimpanan aktif</span><strong>${state.accounts.length} rekening <small>· ${kinds} jenis</small></strong></div>`;
   $('#account-grid').innerHTML = state.accounts.length ? state.accounts.map(account => `<article class="account-card"><div class="account-type"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 10h18"/></svg>${escapeHtml(account.kind)}</div><div class="account-name">${escapeHtml(account.name)}</div><div class="account-balance">${money(account.balance)}</div><div class="account-actions"><button class="row-action" data-action="edit-account" data-id="${account.id}" title="Edit rekening" aria-label="Edit rekening ${escapeHtml(account.name)}">${editIcon()}</button><button class="row-action delete" data-action="delete-account" data-id="${account.id}" title="Hapus rekening" aria-label="Hapus rekening ${escapeHtml(account.name)}">${trashIcon()}</button></div></article>`).join('') : `<div class="empty-state panel" style="grid-column:1/-1"><span>Belum ada rekening</span><small>Tambahkan rekening atau dompet yang Anda gunakan. Saldo awal boleh diisi nol.</small><button class="button button-secondary" data-action="add-account">Tambah rekening</button></div>`;
   const selects = [$('#transfer-form [name="accountId"]'), $('#transfer-form [name="destinationAccountId"]')];
   selects.forEach((select, index) => {
@@ -208,12 +282,12 @@ function renderAccounts() {
   $('#transfer-form button').disabled = state.accounts.length < 2;
 }
 
-function showAccountDialog(account = null) {
+function showAccountDialog(account = null, defaultKind = 'Bank') {
   const form = $('#account-form');
   form.reset();
   form.elements.id.value = account?.id || '';
   form.elements.name.value = account?.name || '';
-  form.elements.kind.value = account?.kind || 'Bank';
+  form.elements.kind.value = account?.kind || defaultKind;
   form.elements.openingBalance.value = account?.opening_balance ?? 0;
   $('#account-modal-title').textContent = account ? 'Edit rekening' : 'Tambah rekening';
   openDialog($('#account-dialog'));
@@ -285,6 +359,26 @@ async function loadReports() {
   $('#backup-list').innerHTML = backups.length ? backups.map(item => `<div class="backup-item"><span>${escapeHtml(item.name)} <small>· ${formatBytes(item.size)}</small></span><a href="/api/backups/${encodeURIComponent(item.name)}">Unduh</a></div>`).join('') : '<small style="color:#7b8980">Backup akan muncul di sini.</small>';
 }
 
+function configureUserForm(user = null) {
+  const form = $('#user-form');
+  form.reset();
+  form.elements.id.value = user?.id || '';
+  form.elements.username.value = user?.username || '';
+  form.elements.password.required = !user;
+  $('#user-password-label').textContent = user ? 'Password baru (opsional)' : 'Password awal';
+  form.elements.password.placeholder = user ? 'Kosongkan jika tidak ingin mengganti' : '';
+  form.querySelector('[type="submit"]').textContent = user ? 'Simpan perubahan' : 'Buat akun';
+  $('#user-cancel-edit').hidden = !user;
+}
+
+async function loadAdminUsers() {
+  const users = await get('/api/admin/users');
+  state.adminUsers = users;
+  $('#admin-user-list').innerHTML = users.length ? users.map(user =>
+    `<div class="admin-user-row"><div class="admin-user-ident"><strong>${escapeHtml(user.username)}</strong><small>${user.role === 'superadmin' ? 'Superadmin' : 'Pengguna'}</small></div>${user.role === 'user' ? `<div class="admin-user-actions"><button class="row-action" data-action="edit-user" data-id="${user.id}" title="Edit akun ${escapeHtml(user.username)}" aria-label="Edit akun ${escapeHtml(user.username)}">${editIcon()}</button><button class="row-action delete" data-action="delete-user" data-id="${user.id}" title="Hapus akun ${escapeHtml(user.username)}" aria-label="Hapus akun ${escapeHtml(user.username)}">${trashIcon()}</button></div>` : ''}</div>`
+  ).join('') : '<small>Belum ada akun.</small>';
+}
+
 function formatBytes(bytes) {
   return bytes < 1024 * 1024 ? `${(bytes / 1024).toFixed(0)} KB` : `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
@@ -320,9 +414,45 @@ function bindEvents() {
   $$('.nav-link').forEach(button => button.addEventListener('click', () => setView(button.dataset.view)));
   $$('[data-open-view]').forEach(button => button.addEventListener('click', () => setView(button.dataset.openView)));
   $('#menu-button').addEventListener('click', () => $('#sidebar').classList.toggle('is-open'));
+  $('#logout-button').addEventListener('click', () => safe(async () => {
+    await post('/auth/logout', {});
+    location.assign('/login');
+  }));
+  $('#manage-users-button').addEventListener('click', () => safe(async () => {
+    configureUserForm();
+    await loadAdminUsers();
+    openDialog($('#users-dialog'));
+  }));
+  $('#user-form').addEventListener('submit', event => safe(async () => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const id = form.elements.id.value;
+    const body = { username: form.elements.username.value, password: form.elements.password.value };
+    if (id) await put(`/api/admin/users/${id}`, body);
+    else await post('/api/admin/users', body);
+    configureUserForm();
+    showToast(id ? 'Akun pengguna berhasil diperbarui.' : 'Akun pengguna berhasil dibuat.');
+    await loadAdminUsers();
+  }));
+  $('#user-cancel-edit').addEventListener('click', () => configureUserForm());
+  $('#admin-user-list').addEventListener('click', event => {
+    const button = event.target.closest('[data-action]');
+    if (!button) return;
+    const user = state.adminUsers.find(item => item.id === Number(button.dataset.id));
+    if (!user || user.role !== 'user') return;
+    if (button.dataset.action === 'edit-user') configureUserForm(user);
+    if (button.dataset.action === 'delete-user') safe(async () => {
+      if (!confirm(`Hapus akun "${user.username}" secara permanen beserta semua rekening, transaksi, anggaran, tujuan, dan mutasi tabungannya? Tindakan ini tidak dapat dibatalkan.`)) return;
+      await remove(`/api/admin/users/${user.id}`);
+      configureUserForm();
+      showToast('Akun dan seluruh data keuangannya berhasil dihapus.');
+      await loadAdminUsers();
+    });
+  });
   $('#quick-add').addEventListener('click', () => showTransactionDialog());
   $('#transaction-add').addEventListener('click', () => showTransactionDialog());
   $('#account-add').addEventListener('click', () => showAccountDialog());
+  $('#savings-add').addEventListener('click', () => showAccountDialog(null, 'Tabungan'));
   $('#budget-add').addEventListener('click', () => {
     $('#budget-form').elements.month.value = $('#budget-month').value || today().slice(0, 7);
     updateCategoryOptions(); openDialog($('#budget-dialog'));
@@ -363,7 +493,7 @@ function bindEvents() {
     else await post('/api/transactions', { ...body, idempotencyKey: form.dataset.idempotencyKey });
     $('#transaction-dialog').close();
     showToast(id ? 'Transaksi berhasil diperbarui.' : 'Transaksi berhasil disimpan.');
-    await Promise.all([loadDashboard(), loadAccounts(), state.view === 'transactions' ? loadTransactions() : Promise.resolve()]);
+    await Promise.all([loadDashboard(), loadAccounts(), state.view === 'transactions' ? loadTransactions() : Promise.resolve(), state.view === 'savings' ? loadSavings() : Promise.resolve()]);
   }));
 
   $('#account-form').addEventListener('submit', event => safe(async () => {
@@ -375,6 +505,7 @@ function bindEvents() {
     $('#account-dialog').close(); form.reset();
     showToast(body.id ? 'Rekening berhasil diperbarui.' : 'Rekening berhasil ditambahkan.');
     await loadAccounts(); await loadDashboard();
+    if (state.view === 'savings') await loadSavings();
   }));
 
   $('#transfer-form').addEventListener('submit', event => safe(async () => {
@@ -390,6 +521,7 @@ function bindEvents() {
     form.dataset.idempotencyKey = crypto.randomUUID();
     showToast('Transfer berhasil dicatat tanpa mengubah total pemasukan/pengeluaran.');
     await loadAccounts(); await loadDashboard();
+    if (state.view === 'savings') await loadSavings();
   }));
 
   $('#budget-form').addEventListener('submit', event => safe(async () => {
@@ -439,6 +571,7 @@ function bindEvents() {
     if (!button) return;
     const actions = {
       'add-account': () => showAccountDialog(),
+      'add-savings': () => showAccountDialog(null, 'Tabungan'),
       'edit-account': () => {
         const account = state.accounts.find(item => item.id === Number(button.dataset.id));
         if (account) showAccountDialog(account);
@@ -449,6 +582,7 @@ function bindEvents() {
         await remove(`/api/accounts/${account.id}`);
         showToast('Rekening berhasil dihapus.');
         await loadAccounts(); await loadDashboard();
+        if (state.view === 'savings') await loadSavings();
       }),
       'add-budget': () => { $('#budget-form').elements.month.value = $('#budget-month').value || today().slice(0, 7); openDialog($('#budget-dialog')); },
       'add-goal': () => openDialog($('#goal-dialog')),
@@ -481,6 +615,14 @@ function bindEvents() {
 }
 
 async function start() {
+  const config = await get('/api/config');
+  const isCloudStorage = config.storage === 'cloudflare-d1';
+  $('#logout-button').hidden = !isCloudStorage;
+  $('#manage-users-button').hidden = config.role !== 'superadmin';
+  $('.local-status strong').textContent = isCloudStorage ? 'Data tersimpan di cloud' : 'Data tersimpan lokal';
+  $('.local-status small').textContent = isCloudStorage ? 'Cloudflare D1' : 'SQLite di perangkat ini';
+  $('.sidebar-foot').textContent = isCloudStorage ? 'CLOUD · DATA TERPISAH' : 'RUANG PRIVAT · OFFLINE';
+  initializeTheme();
   $('#today-label').textContent = new Intl.DateTimeFormat('id-ID', { weekday: 'short', day: 'numeric', month: 'short' }).format(new Date());
   $('#transfer-form').elements.transactionDate.value = today();
   $('#transfer-form').dataset.idempotencyKey = crypto.randomUUID();

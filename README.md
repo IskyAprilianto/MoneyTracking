@@ -24,7 +24,8 @@ Jangan menghapus atau memindahkan folder `data` jika ingin mempertahankan riwaya
 - Pencatatan, edit, hapus dengan konfirmasi, pencarian, filter, serta urut transaksi. Kategori dapat diketik sendiri.
 - Beberapa rekening, saldo awal, dan transfer tanpa menghitung transfer sebagai pemasukan/pengeluaran.
 - CRUD rekening: tambah, edit nama/jenis/saldo awal, dan hapus rekening yang belum memiliki riwayat finansial.
-- Anggaran bulanan per kategori dan tujuan tabungan dengan riwayat setor/tarik. Mutasi tabungan dicatat sebagai transfer rekening.
+- Anggaran bulanan per kategori, tujuan tabungan, serta halaman Tabungan khusus yang merangkum saldo rekening bertipe Tabungan dan riwayat mutasinya.
+- Tema gelap, terang, atau mengikuti pengaturan sistem.
 - Ekspor transaksi CSV, backup SQLite, dan pemulihan backup yang diverifikasi.
 - Data finansial tidak diisi dengan transaksi contoh.
 
@@ -39,13 +40,24 @@ Pengujian integrasi memakai direktori database sementara dan menghapusnya setela
 
 ## Deploy ke Cloudflare Workers + D1
 
-Proyek menyediakan backend Worker di `worker.js`, frontend statis di `public/`, dan skema awal D1 di `migrations/0001_initial.sql`. Database Cloudflare adalah database baru dan **tidak otomatis berisi data dari `data/ruang-finansial.sqlite`**. Deploy cloud juga tidak menyediakan backup/pemulihan SQLite; gunakan ekspor CSV dan siapkan strategi backup D1 terpisah.
+Proyek menyediakan backend Worker di `worker.js`, frontend statis di `public/`, dan migrasi D1 di `migrations/`. Setiap akun memiliki data yang dipisahkan berdasarkan `user_id`. Database Cloudflare adalah database baru dan **tidak otomatis berisi data dari `data/ruang-finansial.sqlite`**. Deploy cloud juga tidak menyediakan backup/pemulihan SQLite; gunakan ekspor CSV dan siapkan strategi backup D1 terpisah.
 
-1. Buat akun Cloudflare dan aktifkan Workers. **Jangan publikasikan URL Worker sebelum akses dilindungi.** Worker ini belum memiliki login sendiri. Gunakan domain yang dikelola Cloudflare, lindungi hostname dengan aplikasi Cloudflare Access (Zero Trust → Access → Applications → Self-hosted), dan buat policy yang hanya mengizinkan email Anda. Tes lewat jendela privat: aplikasi harus meminta login sebelum halaman maupun API dapat diakses.
+1. Buat akun Cloudflare dan aktifkan Workers. Superadmin dibuat otomatis dari Worker Secrets saat login pertama; setelah itu hanya superadmin yang dapat membuat akun pengguna dari aplikasi. Setiap data akun dipisahkan berdasarkan `user_id` di D1; sesi bertanda tangan berlaku 8 jam.
 2. Jalankan `npm install`.
 3. Buat database: `npm run cf:d1:create`. Salin `database_id` dari output ke `wrangler.jsonc`, menggantikan `REPLACE_WITH_D1_DATABASE_ID`.
-4. Terapkan skema ke D1: `npm run cf:d1:migrate:remote`.
-5. Jalankan lokal dengan D1 lokal: `npm run cf:dev`. Deploy dengan `npm run cf:deploy`.
+4. Untuk pengujian lokal, salin `.dev.vars.example` menjadi `.dev.vars` dan ganti nilainya, lalu jalankan `npm run cf:dev`. Perintah `npm run cf:deploy` otomatis menerapkan migrasi tabel ke D1 remote sebelum deploy Worker.
+
+Sebelum deploy, simpan Worker Secrets (jangan menaruh nilainya di file proyek):
+
+```powershell
+npx wrangler secret put SUPERADMIN_USERNAME
+npx wrangler secret put SUPERADMIN_PASSWORD
+npx wrangler secret put SESSION_SECRET
+```
+
+Atur username superadmin (3–32 karakter) dan password kuat (minimal 12 karakter). Login pertama membuat akun superadmin di D1. Dari tombol **Akun**, superadmin dapat membuat, mengubah username/password, dan menghapus akun pengguna. Penghapusan bersifat permanen serta menghapus seluruh data keuangan milik pengguna tersebut. Password disimpan sebagai hash. Setiap pengguna hanya dapat melihat dan mengubah data keuangannya sendiri. Belum tersedia verifikasi email atau pemulihan password. Buat nilai acak minimal 32 karakter untuk `SESSION_SECRET`, misalnya dengan `node -e "console.log(require('node:crypto').randomBytes(48).toString('base64url'))"`.
+
+Jika deploy melalui Cloudflare Workers Builds, atur deploy command menjadi `npm run cf:deploy` agar migrasi berjalan otomatis. Pastikan ketiga secrets sudah disetel untuk Worker `moneytracking` dan Build memiliki izin untuk menerapkan migrasi D1.
 
 Untuk memakai akun Cloudflare yang sama pada konfigurasi Workers, login terlebih dahulu melalui `npx wrangler login`. Data lokal yang sudah ada tetap tersimpan di SQLite lokal dan perlu dimigrasikan secara terpisah jika ingin tersedia di D1. Backup SQLite lokal tidak dapat dipulihkan langsung ke D1.
 

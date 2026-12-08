@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#101513">
+  <title>Masuk · Ruang Finansial</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { min-height: 100vh; margin: 0; display: grid; place-items: center; padding: 24px; color: #e8eee9; background: #101513; font: 16px system-ui, sans-serif; }
+    main { width: min(100%, 400px); padding: 32px; border: 1px solid #29342d; border-radius: 16px; background: #171e1a; }
+    h1 { margin: 0 0 8px; font-size: 24px; }
+    p { color: #aab8ae; line-height: 1.5; }
+    label { display: block; margin: 24px 0 8px; }
+    input, button { width: 100%; padding: 12px 14px; border-radius: 8px; font: inherit; }
+    input { border: 1px solid #435047; color: #fff; background: #101513; }
+    button { margin-top: 16px; border: 0; color: #101513; background: #a5e2b4; font-weight: 700; cursor: pointer; }
+    button:disabled { opacity: .6; cursor: wait; }
+    #error { min-height: 24px; color: #ff9a91; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Ruang Finansial</h1>
+    <p>Masuk dengan akun yang dibuat oleh superadmin. Data keuangan setiap akun terpisah.</p>
+    <form id="login-form">
+      <label for="username">Username</label>
+      <input id="username" name="username" type="text" autocomplete="username" required autofocus>
+      <label for="password">Password</label>
+      <input id="password" name="password" type="password" autocomplete="current-password" minlength="12" required>
+      <button type="submit">Masuk</button>
+      <p id="error" role="alert" aria-live="polite"></p>
+    </form>
+  </main>
+  <script type="module" src="/login.js"></script>
+</body>
+</html>

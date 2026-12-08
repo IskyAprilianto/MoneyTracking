@@ -1,5 +1,6 @@
 const palette = ['#67d6a0', '#d28775', '#83b9dd', '#e8bc69', '#bf9be0', '#8fc2a1', '#dd9ab6'];
 const moneyShort = value => new Intl.NumberFormat('id-ID', { notation: 'compact', maximumFractionDigits: 1 }).format(value);
+const themeColor = (name, fallback) => getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback;
 
 function prepareCanvas(canvas) {
   const bounds = canvas.getBoundingClientRect();
@@ -13,6 +14,9 @@ function prepareCanvas(canvas) {
 
 export function drawCashflow(canvas, rows) {
   const { context: ctx, width, height } = prepareCanvas(canvas);
+  const grid = themeColor('--chart-grid', '#2c3731');
+  const label = themeColor('--chart-label', '#829087');
+  const hole = themeColor('--chart-hole', '#171e1b');
   const pad = { top: 16, right: 12, bottom: 28, left: 43 };
   const plotWidth = width - pad.left - pad.right;
   const plotHeight = height - pad.top - pad.bottom;
@@ -22,10 +26,10 @@ export function drawCashflow(canvas, rows) {
   ctx.textBaseline = 'middle';
   for (let index = 0; index <= 3; index += 1) {
     const y = pad.top + (plotHeight * index) / 3;
-    ctx.strokeStyle = '#2c3731';
+    ctx.strokeStyle = grid;
     ctx.lineWidth = 1;
     ctx.beginPath(); ctx.moveTo(pad.left, y); ctx.lineTo(width - pad.right, y); ctx.stroke();
-    ctx.fillStyle = '#79867e';
+    ctx.fillStyle = label;
     ctx.textAlign = 'right';
     ctx.fillText(index === 3 ? '0' : moneyShort(max * (1 - index / 3)), pad.left - 7, y);
   }
@@ -34,10 +38,10 @@ export function drawCashflow(canvas, rows) {
   const y = value => pad.top + plotHeight * (1 - value / max);
   const monthLabel = month => new Intl.DateTimeFormat('id-ID', { month: 'short' }).format(new Date(`${month}-15T12:00:00`));
   rows.forEach((row, index) => {
-    ctx.fillStyle = '#7e8b82'; ctx.textAlign = 'center';
+    ctx.fillStyle = label; ctx.textAlign = 'center';
     ctx.fillText(monthLabel(row.month), x(index), height - 11);
   });
-  for (const [key, color] of [['income', '#67d6a0'], ['expense', '#d28775']]) {
+  for (const [key, color] of [['income', themeColor('--chart-income', '#67d6a0')], ['expense', themeColor('--chart-expense', '#d28775')]]) {
     const points = rows.map((row, index) => ({ x: x(index), y: y(row[key] || 0) }));
     if (points.length > 1) {
       ctx.beginPath();
@@ -47,7 +51,7 @@ export function drawCashflow(canvas, rows) {
     points.forEach(point => {
       ctx.beginPath(); ctx.arc(point.x, point.y, 3.2, 0, Math.PI * 2);
       ctx.fillStyle = color; ctx.fill();
-      ctx.strokeStyle = '#171e1b'; ctx.lineWidth = 2; ctx.stroke();
+      ctx.strokeStyle = hole; ctx.lineWidth = 2; ctx.stroke();
     });
   }
   canvas.title = rows.map(row => `${row.month}: pemasukan Rp${row.income || 0}, pengeluaran Rp${row.expense || 0}`).join('\n');
@@ -55,6 +59,7 @@ export function drawCashflow(canvas, rows) {
 
 export function drawCategories(canvas, rows) {
   const { context: ctx, width, height } = prepareCanvas(canvas);
+  const grid = themeColor('--chart-grid', '#2b3730');
   const total = rows.reduce((sum, item) => sum + item.amount, 0);
   const centerX = width / 2;
   const centerY = height / 2;
@@ -63,7 +68,7 @@ export function drawCategories(canvas, rows) {
   let start = -Math.PI / 2;
   if (!total) {
     ctx.beginPath(); ctx.arc(centerX, centerY, radius - thickness / 2, 0, Math.PI * 2);
-    ctx.strokeStyle = '#2b3730'; ctx.lineWidth = thickness; ctx.stroke();
+    ctx.strokeStyle = grid; ctx.lineWidth = thickness; ctx.stroke();
     return palette;
   }
   rows.forEach((item, index) => {
@@ -78,6 +83,10 @@ export function drawCategories(canvas, rows) {
 
 export function drawReport(canvas, rows) {
   const { context: ctx, width, height } = prepareCanvas(canvas);
+  const grid = themeColor('--chart-grid', '#2b3730');
+  const label = themeColor('--chart-label', '#829087');
+  const income = themeColor('--chart-income', '#67d6a0');
+  const expense = themeColor('--chart-expense', '#d28775');
   const pad = { top: 18, right: 16, bottom: 31, left: 50 };
   const chartWidth = width - pad.left - pad.right;
   const chartHeight = height - pad.top - pad.bottom;
@@ -85,8 +94,8 @@ export function drawReport(canvas, rows) {
   for (let line = 0; line < 4; line += 1) {
     const y = pad.top + (chartHeight * line) / 3;
     ctx.beginPath(); ctx.moveTo(pad.left, y); ctx.lineTo(width - pad.right, y);
-    ctx.strokeStyle = '#2b3730'; ctx.stroke();
-    ctx.fillStyle = '#829087'; ctx.font = '10px Segoe UI, sans-serif'; ctx.textAlign = 'right';
+    ctx.strokeStyle = grid; ctx.stroke();
+    ctx.fillStyle = label; ctx.font = '10px Segoe UI, sans-serif'; ctx.textAlign = 'right';
     ctx.fillText(moneyShort(max * (1 - line / 3)), pad.left - 8, y + 3);
   }
   const groupWidth = chartWidth / Math.max(1, rows.length);
@@ -95,9 +104,9 @@ export function drawReport(canvas, rows) {
     const barWidth = Math.min(20, groupWidth * 0.28);
     const incomeHeight = (row.income / max) * chartHeight;
     const expenseHeight = (row.expense / max) * chartHeight;
-    ctx.fillStyle = '#67d6a0'; ctx.fillRect(center - barWidth - 2, pad.top + chartHeight - incomeHeight, barWidth, incomeHeight);
-    ctx.fillStyle = '#d28775'; ctx.fillRect(center + 2, pad.top + chartHeight - expenseHeight, barWidth, expenseHeight);
-    ctx.fillStyle = '#829087'; ctx.font = '10px Segoe UI, sans-serif'; ctx.textAlign = 'center';
+    ctx.fillStyle = income; ctx.fillRect(center - barWidth - 2, pad.top + chartHeight - incomeHeight, barWidth, incomeHeight);
+    ctx.fillStyle = expense; ctx.fillRect(center + 2, pad.top + chartHeight - expenseHeight, barWidth, expenseHeight);
+    ctx.fillStyle = label; ctx.font = '10px Segoe UI, sans-serif'; ctx.textAlign = 'center';
     ctx.fillText(new Intl.DateTimeFormat('id-ID', { month: 'short' }).format(new Date(`${row.month}-15T12:00:00`)), center, height - 12);
   });
 }

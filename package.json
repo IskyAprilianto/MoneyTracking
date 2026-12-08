@@ -6,9 +6,9 @@
   "scripts": {
     "start": "node server.js",
     "test": "node --test",
-    "check": "node --check server.js && node --check src/database.js && node --check src/api.js && node --check public/js/api.js && node --check public/js/charts.js && node --check public/js/app.js && node --check worker.js",
+    "check": "node --check server.js && node --check src/database.js && node --check src/api.js && node --check public/js/api.js && node --check public/login.js && node --check public/js/charts.js && node --check public/js/app.js && node --check worker.js",
     "cf:dev": "wrangler dev",
-    "cf:deploy": "wrangler deploy",
+    "cf:deploy": "npm run cf:d1:migrate:remote && wrangler deploy",
     "cf:d1:create": "wrangler d1 create ruang-finansial",
     "cf:d1:migrate:local": "wrangler d1 migrations apply ruang-finansial --local",
     "cf:d1:migrate:remote": "wrangler d1 migrations apply ruang-finansial --remote"
